@@ -9,9 +9,10 @@ import EasterEgg from '@/components/EasterEgg'
 import PixelCharacter from '@/components/PixelCharacter'
 import { useGameState } from '@/contexts/GameStateContext'
 import { useKonamiCode } from '@/hooks/useKonamiCode'
+import Achievements from '@/components/Achievements'
 
 export default function Home() {
-  const { totalScore, discoveries, level, updateScore } = useGameState()
+  const { updateScore } = useGameState()
   const [easterEggActive, setEasterEggActive] = useState(false)
 
   const triggerEasterEgg = () => {
@@ -30,16 +31,13 @@ export default function Home() {
       <PixelCharacter />
       <EasterEgg active={easterEggActive} onClose={closeEasterEgg} />
       
-      <Header 
-        totalScore={totalScore} 
-        discoveries={discoveries} 
-        level={level} 
-      />
+      <Header />
       
       <Navigation />
       
       <div className="container">
         <HeroSection />
+        <Achievements />
       </div>
       
       <Footer />

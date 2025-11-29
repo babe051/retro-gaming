@@ -2,10 +2,20 @@
 
 import React, { useEffect, useRef, useState, useCallback } from 'react'
 import { Player, GameItem, GameState } from '@/types/game'
+import Notification from './Notification'
 
 interface GameSectionProps {
   onScoreUpdate: (points: number) => void
   onDiscovery: () => void
+}
+
+interface FloatingText {
+  id: string
+  x: number
+  y: number
+  text: string
+  color: string
+  life: number
 }
 
 export default function GameSection({ onScoreUpdate, onDiscovery }: GameSectionProps) {
@@ -16,6 +26,11 @@ export default function GameSection({ onScoreUpdate, onDiscovery }: GameSectionP
     gameOver: false,
     paused: false,
   })
+  const [health, setHealth] = useState(3)
+  const [notifications, setNotifications] = useState<Array<{ id: string; message: string; type: 'success' | 'info' | 'warning' }>>([])
+  const [floatingTexts, setFloatingTexts] = useState<FloatingText[]>([])
+  const [combo, setCombo] = useState(0)
+  const [comboTimer, setComboTimer] = useState(0)
 
   const playerRef = useRef<Player>({
     x: 50,
@@ -42,6 +57,25 @@ export default function GameSection({ onScoreUpdate, onDiscovery }: GameSectionP
   const GROUND_Y = CANVAS_HEIGHT - 30
   const GRAVITY = 0.5
   const JUMP_STRENGTH = -12
+  const INITIAL_HEALTH = 3
+
+  const addNotification = useCallback((message: string, type: 'success' | 'info' | 'warning' = 'info') => {
+    const id = Date.now().toString()
+    setNotifications(prev => [...prev, { id, message, type }])
+    setTimeout(() => {
+      setNotifications(prev => prev.filter(n => n.id !== id))
+    }, 3000)
+  }, [])
+
+  const addFloatingText = useCallback((x: number, y: number, text: string, color: string) => {
+    const id = Date.now().toString() + Math.random()
+    setFloatingTexts(prev => [...prev, { id, x, y, text, color, life: 60 }])
+  }, [])
+
+  const addParticles = useCallback((x: number, y: number, color: string, count: number = 10) => {
+    // Particles are drawn directly on canvas in the draw function
+    // This function is kept for future enhancement
+  }, [])
 
   const checkCollision = useCallback((rect1: { x: number; y: number; width: number; height: number }, 
                                       rect2: { x: number; y: number; width: number; height: number }): boolean => {
@@ -53,41 +87,49 @@ export default function GameSection({ onScoreUpdate, onDiscovery }: GameSectionP
     )
   }, [])
 
+  const getDifficultyMultiplier = useCallback(() => {
+    const level = Math.floor(gameStateRef.current.score / 100) + 1
+    return Math.min(1 + (level - 1) * 0.1, 2) // Max 2x speed
+  }, [])
+
   const createItem = useCallback(() => {
+    const multiplier = getDifficultyMultiplier()
     itemsRef.current.push({
       x: CANVAS_WIDTH,
       y: Math.random() * (CANVAS_HEIGHT - 200) + 50,
       width: 25,
       height: 25,
-      speed: 3,
+      speed: 3 * multiplier,
       color: '#ff6ec7',
       type: 'item',
     })
-  }, [])
+  }, [getDifficultyMultiplier])
 
   const createObstacle = useCallback(() => {
+    const multiplier = getDifficultyMultiplier()
     obstaclesRef.current.push({
       x: CANVAS_WIDTH,
       y: GROUND_Y - 40,
       width: 30,
       height: 40,
-      speed: 4,
+      speed: 4 * multiplier,
       color: '#b388ff',
       type: 'obstacle',
     })
-  }, [])
+  }, [getDifficultyMultiplier])
 
   const createStar = useCallback(() => {
+    const multiplier = getDifficultyMultiplier()
     starsRef.current.push({
       x: CANVAS_WIDTH,
       y: Math.random() * (CANVAS_HEIGHT - 250) + 50,
       width: 20,
       height: 20,
-      speed: 3.5,
+      speed: 3.5 * multiplier,
       color: '#ffd700',
       type: 'star',
     })
-  }, [])
+  }, [getDifficultyMultiplier])
 
   const gameStateRef = useRef(gameState)
   
@@ -155,9 +197,24 @@ export default function GameSection({ onScoreUpdate, onDiscovery }: GameSectionP
 
       if (gameStateRef.current.running && checkCollision(player, item)) {
         itemsRef.current.splice(index, 1)
-        setGameState(prev => ({ ...prev, score: prev.score + 20 }))
-        onScoreUpdate(20)
+        const basePoints = 20
+        const comboMultiplier = combo > 0 ? 1 + (combo * 0.1) : 1
+        const points = Math.floor(basePoints * comboMultiplier)
+        
+        setGameState(prev => ({ ...prev, score: prev.score + points }))
+        onScoreUpdate(points)
         onDiscovery()
+        
+        // Visual feedback
+        addFloatingText(item.x, item.y, `+${points}`, '#ff6ec7')
+        
+        // Combo system
+        setCombo(prev => prev + 1)
+        setComboTimer(180) // 3 seconds at 60fps
+        
+        if (combo > 0 && combo % 5 === 0) {
+          addNotification(`🔥 COMBO x${combo}!`, 'success')
+        }
       }
 
       if (item.x + item.width < 0) {
@@ -176,9 +233,25 @@ export default function GameSection({ onScoreUpdate, onDiscovery }: GameSectionP
       obs.x -= obs.speed
 
       if (gameStateRef.current.running && checkCollision(player, obs)) {
-        setGameState(prev => ({ ...prev, score: Math.max(0, prev.score - 10) }))
+        const newHealth = health - 1
+        setHealth(newHealth)
+        
+        // Visual feedback
+        addFloatingText(obs.x, obs.y, '-10', '#ff3366')
+        
+        // Reset combo on hit
+        setCombo(0)
+        setComboTimer(0)
+        
         // Faire reculer le joueur légèrement
-        player.x = Math.max(0, player.x - 10)
+        player.x = Math.max(0, player.x - 15)
+        
+        if (newHealth <= 0) {
+          setGameState(prev => ({ ...prev, gameOver: true, running: false }))
+          addNotification('💔 Game Over! Appuyez sur R pour recommencer', 'warning')
+        } else {
+          addNotification(`⚠️ ${newHealth} vie${newHealth > 1 ? 's' : ''} restante${newHealth > 1 ? 's' : ''}`, 'warning')
+        }
       }
 
       if (obs.x + obs.width < 0) {
@@ -207,10 +280,23 @@ export default function GameSection({ onScoreUpdate, onDiscovery }: GameSectionP
 
       if (gameStateRef.current.running && checkCollision(player, star)) {
         starsRef.current.splice(index, 1)
-        setGameState(prev => ({ ...prev, score: prev.score + 50 }))
-        onScoreUpdate(50)
+        const points = 50
+        setGameState(prev => ({ ...prev, score: prev.score + points }))
+        onScoreUpdate(points)
         onDiscovery()
-        alert('⭐ BONUS! Saviez-vous que 30% des développeurs de jeux vidéo sont des femmes?')
+        
+        // Visual feedback
+        addFloatingText(star.x, star.y, `+${points}`, '#ffd700')
+        
+        // Bonus facts
+        const facts = [
+          '30% des développeurs de jeux vidéo sont des femmes',
+          '46% des joueurs dans le monde sont des femmes',
+          'Le premier jeu vidéo narratif a été créé par Roberta Williams',
+          'Centipede a été co-créé par Dona Bailey en 1981',
+        ]
+        const randomFact = facts[Math.floor(Math.random() * facts.length)]
+        addNotification(`⭐ BONUS! ${randomFact}`, 'success')
       }
 
       if (star.x + star.width < 0) {
@@ -222,19 +308,45 @@ export default function GameSection({ onScoreUpdate, onDiscovery }: GameSectionP
     ctx.fillStyle = '#ffd700'
     ctx.font = '14px "Press Start 2P"'
     ctx.fillText('GAME: ' + gameStateRef.current.score, 20, 30)
+    
+    // Health display
+    ctx.fillStyle = '#ff3366'
+    ctx.font = '12px "Press Start 2P"'
+    let healthText = '❤️'.repeat(health) + '💔'.repeat(INITIAL_HEALTH - health)
+    ctx.fillText(healthText, 20, 50)
+    
+    // Combo display
+    if (combo > 0) {
+      ctx.fillStyle = '#ff6ec7'
+      ctx.font = '12px "Press Start 2P"'
+      ctx.fillText(`COMBO x${combo}!`, CANVAS_WIDTH - 150, 30)
+    }
+    
+    // Floating texts
+    floatingTexts.forEach((ft) => {
+      const alpha = ft.life / 60
+      ctx.globalAlpha = alpha
+      ctx.fillStyle = ft.color
+      ctx.font = '16px "Press Start 2P"'
+      ctx.fillText(ft.text, ft.x, ft.y - (60 - ft.life))
+      ctx.globalAlpha = 1
+    })
 
     // Game Over
     if (gameStateRef.current.gameOver) {
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.7)'
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.8)'
       ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT)
       ctx.fillStyle = '#ff6ec7'
       ctx.font = '20px "Press Start 2P"'
       ctx.textAlign = 'center'
-      ctx.fillText('GAME OVER', CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 - 20)
-      ctx.fillText('SCORE: ' + gameStateRef.current.score, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 + 20)
+      ctx.fillText('GAME OVER', CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 - 40)
+      ctx.fillStyle = '#ffd700'
+      ctx.font = '14px "Press Start 2P"'
+      ctx.fillText('SCORE: ' + gameStateRef.current.score, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2)
+      ctx.fillText('APPUYEZ SUR R POUR RECOMMENCER', CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 + 30)
       ctx.textAlign = 'left'
     }
-  }, [checkCollision, onScoreUpdate, onDiscovery])
+  }, [checkCollision, onScoreUpdate, onDiscovery, health, combo, floatingTexts])
 
   const update = useCallback(() => {
     const currentState = gameStateRef.current
@@ -252,6 +364,24 @@ export default function GameSection({ onScoreUpdate, onDiscovery }: GameSectionP
     const player = playerRef.current
     const keys = keysRef.current
     const now = Date.now()
+    
+    // Update combo timer
+    if (comboTimer > 0) {
+      setComboTimer(prev => {
+        if (prev <= 1) {
+          setCombo(0)
+          return 0
+        }
+        return prev - 1
+      })
+    }
+    
+    // Update floating texts
+    setFloatingTexts(prev => prev.filter(ft => {
+      ft.life -= 1
+      return ft.life > 0
+    }))
+    
 
     // Mouvement horizontal
     if (keys['ArrowLeft'] && player.x > 0) {
@@ -293,7 +423,7 @@ export default function GameSection({ onScoreUpdate, onDiscovery }: GameSectionP
     }
 
     animationFrameRef.current = requestAnimationFrame(update)
-  }, [draw, createItem, createObstacle, createStar])
+  }, [draw, createItem, createObstacle, createStar, comboTimer])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -332,11 +462,39 @@ export default function GameSection({ onScoreUpdate, onDiscovery }: GameSectionP
       // Démarrer le jeu
       if (e.key === 'Enter' && !gameState.running && !gameState.gameOver) {
         setGameState(prev => ({ ...prev, running: true }))
+        addNotification('🎮 Jeu démarré!', 'success')
+      }
+
+      // Restart game
+      if (e.key === 'r' || e.key === 'R') {
+        if (gameState.gameOver || gameState.running) {
+          setGameState({
+            running: false,
+            score: 0,
+            gameOver: false,
+            paused: false,
+          })
+          setHealth(INITIAL_HEALTH)
+          setCombo(0)
+          setComboTimer(0)
+          itemsRef.current = []
+          obstaclesRef.current = []
+          starsRef.current = []
+          playerRef.current.x = 50
+          playerRef.current.y = GROUND_Y - playerRef.current.height
+          playerRef.current.velocityY = 0
+          playerRef.current.jumping = false
+          addNotification('🔄 Partie réinitialisée', 'info')
+        }
       }
 
       // Pause
       if (e.key === 'Escape' && gameState.running) {
-        setGameState(prev => ({ ...prev, paused: !prev.paused }))
+        setGameState(prev => {
+          const newPaused = !prev.paused
+          addNotification(newPaused ? '⏸️ En pause' : '▶️ Repris', 'info')
+          return { ...prev, paused: newPaused }
+        })
       }
     }
 
@@ -367,7 +525,7 @@ export default function GameSection({ onScoreUpdate, onDiscovery }: GameSectionP
         {!gameState.running && !gameState.gameOver && (
           <div className="game-overlay" id="gameOverlay">
             PRESS ENTER TO START<br />
-            <span className="game-overlay-small">Utilise ← → ↑ ESPACE</span>
+            <span className="game-overlay-small">Utilise ← → ESPACE</span>
           </div>
         )}
         {gameState.paused && (
@@ -378,12 +536,23 @@ export default function GameSection({ onScoreUpdate, onDiscovery }: GameSectionP
         )}
       </div>
       <div className="game-controls">
-        ← → Déplacer | ESPACE Sauter | ENTER Démarrer | ESC Pause
+        ← → Déplacer | ESPACE Sauter | ENTER Démarrer | ESC Pause | R Recommencer
       </div>
       <div className="game-instructions">
         🎮 OBJECTIF: Incarnez une game designer et collectez les symboles roses (contributions féminines)<br />
-        ⚠️ Évitez les obstacles violets (barrières historiques)<br />
-        ⭐ Bonus: Collectez les étoiles dorées pour débloquer des faits historiques!
+        ⚠️ Évitez les obstacles violets (barrières historiques) - Vous avez {INITIAL_HEALTH} vies<br />
+        ⭐ Bonus: Collectez les étoiles dorées pour débloquer des faits historiques!<br />
+        🔥 Combo: Collectez plusieurs items rapidement pour multiplier vos points!
+      </div>
+      <div className="notification-container">
+        {notifications.map((notif) => (
+          <Notification
+            key={notif.id}
+            message={notif.message}
+            type={notif.type}
+            onClose={() => setNotifications(prev => prev.filter(n => n.id !== notif.id))}
+          />
+        ))}
       </div>
     </div>
   )

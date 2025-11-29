@@ -1,12 +1,11 @@
+'use client'
+
 import React from 'react'
+import { useGameState } from '@/contexts/GameStateContext'
 
-interface HeaderProps {
-  totalScore: number
-  discoveries: number
-  level: number
-}
+export default function Header() {
+  const { totalScore, discoveries, level, resetProgress } = useGameState()
 
-export default function Header({ totalScore, discoveries, level }: HeaderProps) {
   return (
     <header>
       <h1>👾 FEMMES PIONNIÈRES DU GAMING 👾</h1>
@@ -15,6 +14,13 @@ export default function Header({ totalScore, discoveries, level }: HeaderProps) 
         <div className="score-item">DÉCOUVERTES: <span>{discoveries}</span>/10</div>
         <div className="score-item">SCORE: <span>{totalScore}</span></div>
         <div className="score-item">NIVEAU: <span>{level}</span></div>
+        <button 
+          className="reset-button" 
+          onClick={resetProgress}
+          title="Réinitialiser la progression"
+        >
+          🔄 Reset
+        </button>
       </div>
     </header>
   )

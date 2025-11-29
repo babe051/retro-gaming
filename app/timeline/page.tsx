@@ -14,11 +14,7 @@ export default function TimelinePage() {
     <main>
       <PixelCharacter />
       
-      <Header 
-        totalScore={totalScore} 
-        discoveries={discoveries} 
-        level={level} 
-      />
+      <Header />
       
       <Navigation />
       
